@@ -4,6 +4,7 @@
 #include <3ds.h>
 #include <math.h>
 #include <citro2d.h>
+#include "audio/audio.h"
 
 
 #define SCREEN_WIDTH  400
@@ -215,16 +216,31 @@ int main(int argc, char* argv[])
 	Deck decks[2] = { { 0, 0.0f }, { 1, 0.0f } };
 	int activeDeck = 0; // 0 = deck 1, 1 = deck 2
 
+	bool playing = false; //playing if you want to 
 
 	// Main loop
 	while (aptMainLoop()) 
 	{
 		hidScanInput();
-
 		// Respond to user input
 		u32 kDown = hidKeysDown();
-		if (kDown & KEY_START)
-			break; // break in order to return to hbmenu
+		if (kDown & KEY_START) {
+			if (!playing)
+    		{
+        		if (audioPlayTest() == 0)
+            	playing = true;
+    		}
+			else {
+				audioPauseResume();
+			}
+		}
+			// break in order to return to hbmenu
+
+		// SELECT: play the test track
+		if (kDown & KEY_SELECT)
+			continue;
+
+		audioUpdate();
 
 		// Outer shoulders: L selects deck 1, R selects deck 2
 		if (kDown & KEY_L)
@@ -373,6 +389,7 @@ int main(int argc, char* argv[])
 	C2D_TextBufDelete(textBuffer);
 
 	// Deinit libs
+	audioExit();
 	C2D_Fini();
 	C3D_Fini();
 	gfxExit();

@@ -1,0 +1,20 @@
+{
+    "configurations": [
+        {
+            "name": "3DS",
+            "compilerPath": "C:/devkitPro/devkitARM/bin/arm-none-eabi-gcc.exe",
+            "compilerArgs": ["-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft"],
+            "includePath": [
+                "${workspaceFolder}/GrooveBox/source/**",
+                "${workspaceFolder}/GrooveBox/include",
+                "${workspaceFolder}/GrooveBox/build",
+                "C:/devkitPro/libctru/include"
+            ],
+            "defines": ["__3DS__"],
+            "cStandard": "gnu17",
+            "cppStandard": "gnu++11",
+            "intelliSenseMode": "gcc-arm"
+        }
+    ],
+    "version": 4
+}
