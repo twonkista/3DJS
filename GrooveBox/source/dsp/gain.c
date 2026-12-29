@@ -1,4 +1,4 @@
-#include <stdint.h>
+#include <stdint.h> 
 #include "dsp.h"
 
 void applyGain(int16_t *samples, uint32_t count, float gain)

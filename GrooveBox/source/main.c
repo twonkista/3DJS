@@ -1,15 +1,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <3ds.h>
 #include <math.h>
 #include <citro2d.h>
 #include "audio/audio.h"
+#include "audio/dr_wav.h"
+#include <dirent.h>
+#include "deck.h"
+
 
 
 #define SCREEN_WIDTH  400
 #define BOTTOM_WIDTH  320
 #define SCREEN_HEIGHT 240
+#define NUM_BUFFERS 3
+#define MAX_TRACKS 100
 
 //bottom definitions
 #define MARGIN 10
@@ -39,26 +46,44 @@ static void drawEqLine(C2D_TextBuf buf, float x, float y,
 
 typedef struct
 {
-	const char* name;
-	float bpm;
-	int length; // seconds
+    char name[256];
+    float bpm;
+    int length;
 } Track;
-
 // Placeholder tracks until real songs get loaded from the SD card
-static const Track tracks[] =
-{
-	{ "Test Track 1", 120.0f, 180 },
-	{ "Test Track 2", 128.0f, 215 },
-	{ "Test Track 3", 140.0f, 154 },
-};
-#define TRACK_COUNT ((int)(sizeof(tracks) / sizeof(tracks[0])))
+// static const Track tracks[] =
+// {
+// 	{ "Test Track 1", 120.0f, 180 },
+// 	{ "Test Track 2", 128.0f, 215 },
+// 	{ "Test Track 3", 140.0f, 154 },
+// };
+// #define TRACK_COUNT ((int)(sizeof(tracks) / sizeof(tracks[0])))
 
-typedef struct
-{
-	int track;      // index into tracks[]
-	float position; // playback position in seconds
-	float currentBPM; //current beats per minute
-} Deck;
+static int loadTracks(Track *tracks) {
+	DIR *directory = opendir("sdmc:/exampleMusic/");
+	int count = 0;
+	if (directory == NULL)
+    {
+        return 0;
+    }
+
+	struct dirent *entry;
+
+	while ((entry = readdir(directory)) != NULL &&
+           count < MAX_TRACKS)
+    {
+        const char *extension = strrchr(entry->d_name, '.');
+
+        if (extension && strcasecmp(extension, ".wav") == 0)
+        {
+            snprintf(tracks[count].name, sizeof(tracks[count].name),"%s", entry->d_name);
+            count++;
+        }
+    }
+
+	closedir(directory);
+	return count;
+}
 
 // Draws text, shrinking it if it's wider than maxWidth.
 // With C2D_AlignRight in flags, x is the right edge instead of the left.
@@ -77,9 +102,9 @@ static void drawFitText(C2D_TextBuf buf, const char* str, u32 flags, float x, fl
 }
 
 // Draws one deck's half of the top screen (120px tall, starting at y)
-static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y, bool active)
+static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y, bool active, Track* tracks)
 {
-	const Track* track = &tracks[deck->track];
+	int index = deck->track;
 	u32 white  = C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF);
 	u32 orange = C2D_Color32(0xFF, 0xB3, 0x47, 0xFF);
 	u32 barBg  = C2D_Color32(0x10, 0x10, 0x10, 0xFF);
@@ -90,7 +115,7 @@ static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y,
 	drawFitText(buf, str, 0, 10, y + 6, 0.45f, 100, active ? orange : white);
 
 	// track name and BPM
-	drawFitText(buf, track->name, 0, 10, y + 20, 0.65f, 260, white);
+	drawFitText(buf, tracks[index].name, 0, 10, y + 20, 0.65f, 260, white);
 	snprintf(str, sizeof(str), "%.1f BPM", deck->currentBPM);
 	drawFitText(buf, str, C2D_AlignRight, 365, y + 22, 0.5f, 85, white);
 
@@ -101,7 +126,12 @@ static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y,
 	// (y + 42 to y + 82 is free for the waveform)
 
 	// playback bar
-	float progress = deck->position / track->length;
+	float progress = 0.0f;
+
+	if (tracks[index].length > 0)
+	{
+    	progress = deck->position / tracks[index].length;
+	}
 	if (progress < 0.0f) progress = 0.0f;
 	if (progress > 1.0f) progress = 1.0f;
 	float playX = 10 + progress * 380;
@@ -114,7 +144,7 @@ static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y,
 	int elapsed = (int)deck->position;
 	snprintf(str, sizeof(str), "%d:%02d", elapsed / 60, elapsed % 60);
 	drawFitText(buf, str, 0, 10, y + 99, 0.45f, 100, white);
-	snprintf(str, sizeof(str), "%d:%02d", track->length / 60, track->length % 60);
+	snprintf(str, sizeof(str), "%d:%02d", tracks[index].length / 60, tracks[index].length % 60);
 	drawFitText(buf, str, C2D_AlignRight, 390, y + 99, 0.45f, 100, white);
 }
 
@@ -216,6 +246,10 @@ int main(int argc, char* argv[])
 	// return 0;
 	// Init libs
 
+	static Track tracks[MAX_TRACKS] = {0};
+	int trackCount = loadTracks(tracks);
+	int audioError = -1;
+
 	u64 previousTime = osGetTime();
 
 	gfxInitDefault();
@@ -295,7 +329,7 @@ int main(int argc, char* argv[])
 	Slider crossfader = {110, 210, 220, 0.5f};
 
 	//decks: deck 1 starts on the first track, deck 2 on the second
-	Deck decks[2] = { { 0, 0.0f }, { 1, 0.0f } };
+	static Deck decks[2] = { { 0, 0.0f }, { 1, 0.0f } };
 	int activeDeck = 0; // 0 = deck 1, 1 = deck 2
 
 	//jog wheels: one per deck { x, y, radius }
@@ -308,10 +342,8 @@ int main(int argc, char* argv[])
 	cueButton cues[2] = {{60,210,40,20},{220, 210, 40,20}};
 	bool cueActive[2] = {false, false};
 
-	bool playing = false; //playing if you want to 
-
-	decks[0].currentBPM = tracks[0].bpm;
-	decks[1].currentBPM = tracks[1].bpm;
+	decks[0].channel = 0;
+	decks[1].channel = 1;
 
 	// Main loop
 	while (aptMainLoop()) 
@@ -377,24 +409,15 @@ int main(int argc, char* argv[])
 			}
 		}
 
-		int audioError = -1;
-
-		if (kDown & KEY_START) {
-			if (!playing)
-    		{
-				audioError = audioPlayTest();
-        		if (audioError == 0)
-            		playing = true;
-    		}
-			else {
-				audioPauseResume();
-			}
-		}
+		//song selector
 			// break in order to return to hbmenu
 
 		// SELECT: play the test track
 
-		audioUpdate();
+		for (int i = 0; i < 2; i++)
+		{
+    		audioUpdate(&decks[i]);
+		}
 		// Outer shoulders: L selects deck 1, R selects deck 2
 		// if (kDown & KEY_L)
 		// 	activeDeck = 0;
@@ -402,18 +425,45 @@ int main(int argc, char* argv[])
 		// 	activeDeck = 1;
 
 		// Inner shoulders: ZL = previous track, ZR = next track on the selected deck
+		Deck *deck = &decks[activeDeck];
 		int trackStep = 0;
+
 		if (kDown & KEY_ZL)
-			trackStep--;
-		if (kDown & KEY_ZR)
-			trackStep++;
-		if (trackStep != 0)
 		{
-			Deck* deck = &decks[activeDeck];
-			deck->track = (deck->track + trackStep + TRACK_COUNT) % TRACK_COUNT;
-			deck->position = 0.0f;
+    		trackStep--;
 		}
 
+		if (kDown & KEY_ZR)
+		{
+    		trackStep++;
+		}
+
+		if (trackStep != 0 && trackCount > 0)
+		{
+			audioStop(deck);
+
+    		deck->track = (deck->track + trackStep + trackCount) % trackCount;
+    		deck->position = 0.0f;
+    		deck->currentBPM = tracks[deck->track].bpm;
+		}
+
+		for (int i = 0; i < 2; i++)
+		{
+    		u32 playButton = (i == 0) ? KEY_START : KEY_SELECT;
+
+   			if ((kDown & playButton) && trackCount > 0)
+    		{
+        		if (!decks[i].playing)
+        		{
+            		audioError = audioPlayTest(&decks[i],
+                                       tracks[decks[i].track].name);
+        		}
+        		else
+        		{
+            	audioPauseResume(&decks[i]);
+        		}
+    		}
+		}
 		// printf("\x1b[1;1HSimple citro2d shapes example");
 		// printf("\x1b[2;1HCPU:     %6.2f%%\x1b[K", C3D_GetProcessingTime()*6.0f);
 		// printf("\x1b[3;1HGPU:     %6.2f%%\x1b[K", C3D_GetDrawingTime()*6.0f);
@@ -431,17 +481,34 @@ int main(int argc, char* argv[])
 		// Draw BPM (done)
 		// Draw playback bars (done)
 		// Draw beat grid
-		drawDeckInfo(dynamicBuffer, &decks[0], 1, 0, activeDeck == 0);
-		drawDeckInfo(dynamicBuffer, &decks[1], 2, 120, activeDeck == 1);
+		drawDeckInfo(dynamicBuffer, &decks[0], 1, 0, activeDeck == 0, tracks);
+		drawDeckInfo(dynamicBuffer, &decks[1], 2, 120, activeDeck == 1, tracks);
 
-		char errorText[32];
+		char errorText[64];
+
+		// snprintf(errorText, sizeof(errorText),
+        //  "Tracks: %d Audio: %d", trackCount, audioError);
+
+		// drawFitText(dynamicBuffer, errorText,
+        //     0, 10, 60, 0.5f, 300, white);
 
 		snprintf(errorText, sizeof(errorText),
-         "Audio status: %d", audioError);
+         "F:%d P:%d B:%d",
+         debugFrames, debugPeak, debugBuffers);
 
 		drawFitText(dynamicBuffer, errorText,
             0, 10, 60, 0.5f, 300, white);
-		C2D_DrawRectSolid(0, 119, 0, SCREEN_WIDTH, 2, black); //line between the decks
+		// char errorText[32];
+
+		// // snprintf(errorText, sizeof(errorText),
+        // //  "Audio status: %d", audioError);
+
+		// snprintf(errorText, sizeof(errorText),
+        //  "Tracks: %d Audio: %d", trackCount, audioError);
+
+		// drawFitText(dynamicBuffer, errorText,
+        //     0, 10, 60, 0.5f, 300, white);
+		// C2D_DrawRectSolid(0, 119, 0, SCREEN_WIDTH, 2, black); //line between the decks
 		
 
 
@@ -546,7 +613,7 @@ int main(int argc, char* argv[])
         		slider->value = (touch.px - slider->minX) /
                         (slider->maxX - slider->minX);
     		}
-
+			audioSetVolume(&decks[i],slider->value);
     		float knobX = slider->minX +slider->value * (slider->maxX - slider->minX);
 
     		C2D_DrawRectangle(knobX - 5, slider->y - 5, 0, 10, 10,
@@ -556,7 +623,6 @@ int main(int argc, char* argv[])
 
 		snprintf(volume1Text, sizeof(volume1Text), "%.0f%%",
          volume[0].value * 100.0f);
-		audioSetVolume(volume[0].value);
 
 		snprintf(volume2Text, sizeof(volume2Text), "%.0f%%",
          volume[1].value * 100.0f);
@@ -710,7 +776,7 @@ int main(int argc, char* argv[])
 	C2D_TextBufDelete(textBuffer);
 
 	// Deinit libs
-	audioExit();
+	audioExit(decks);
 	C2D_Fini();
 	C3D_Fini();
 	gfxExit();

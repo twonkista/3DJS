@@ -8,6 +8,7 @@
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
 #include "audio.h"
+#include "../deck.h"
 #include "../dsp/dsp.h"
 
 #define SAMPLERATE 44100 //regualar sample rate
@@ -47,18 +48,22 @@ static s16 *audioBuffer = NULL;
 static ndspWaveBuf waveBufs[NUM_BUFFERS];
 static float currentVolume = 1.0f;
 
+
+int debugFrames = 0;
+int debugPeak = 0;
+int debugBuffers = 0;
 // Stops playback and closes the song
-static void audioStop(void)
+void audioStop(Deck* deck)
 {
-    if (!playing)
+    if (!deck->playing)
         return;
-    ndspChnWaveBufClear(0);
-    drwav_uninit(&wav);
-    playing = false;
+    ndspChnWaveBufClear(deck->channel);
+    drwav_uninit(&deck->wav);
+    deck->playing = false;
 }
 
 // Starts the test song from the beginning. Returns 0 on success.
-int audioPlayTest(void)
+int audioPlayTest(Deck *deck, const char *songName)
 {
     if (!ndspReady)
     {
@@ -67,48 +72,85 @@ int audioPlayTest(void)
         ndspReady = true;
     }
 
-    audioStop();
+    audioStop(deck);
 
-    if (!audioBuffer)
-        audioBuffer = linearAlloc(NUM_BUFFERS * FRAMES * BYTESPERSAMPLE);
-    if (!audioBuffer)
-        return 3;
+    char filepath[512];
 
-    if (!drwav_init_file(&wav, "exampleMusic/Mall_Grab_&_Milky_-_Just_The_Way_You_Are.wav", NULL))
-        return 2;
-    playing = true;
+    snprintf(filepath, sizeof(filepath),
+         "sdmc:/exampleMusic/%s", songName);
 
-    ndspChnReset(0);
-    ndspChnSetInterp(0, NDSP_INTERP_POLYPHASE);
-    ndspChnSetRate(0, wav.sampleRate);
-    ndspChnSetFormat(0, NDSP_FORMAT_STEREO_PCM16);
-
-    memset(waveBufs, 0, sizeof(waveBufs));
-    for (int i = 0; i < NUM_BUFFERS; i++)
+    if (!deck->audioBuffer)
     {
-        waveBufs[i].data_pcm16 = audioBuffer + i * FRAMES * 2;
-        waveBufs[i].status = NDSP_WBUF_DONE; // marks it as ready to fill
+        deck->audioBuffer = linearAlloc(NUM_BUFFERS * FRAMES * BYTESPERSAMPLE);
     }
 
-    audioUpdate();
+    if (!deck->audioBuffer)
+    {
+        return 3;
+    }
+
+    if (!drwav_init_file(&deck->wav, filepath, NULL))
+    {
+        return 2;
+    }
+
+    if (deck->wav.channels != 2)
+    {
+        drwav_uninit(&deck->wav);
+        return 4;
+    }
+
+    deck->playing = true;
+
+    debugFrames = -1;
+    debugPeak = deck->wav.channels;
+    debugBuffers = deck->wav.sampleRate;
+
+    ndspChnReset(deck->channel);
+    ndspChnSetInterp(deck->channel, NDSP_INTERP_POLYPHASE);
+    ndspChnSetRate(deck->channel, deck->wav.sampleRate);
+    ndspChnSetFormat(deck->channel, NDSP_FORMAT_STEREO_PCM16);
+
+    memset(deck->waveBufs, 0, sizeof(deck->waveBufs));
+    for (int i = 0; i < NUM_BUFFERS; i++)
+    {
+        deck->waveBufs[i].data_pcm16 = deck->audioBuffer + i * FRAMES * 2;
+        deck->waveBufs[i].status = NDSP_WBUF_DONE; // marks it as ready to fill
+    }
+
+    audioUpdate(deck);
     return 0;
 }
 
 // Refills finished buffers. Call once per frame from the main loop.
-void audioUpdate(void)
+void audioUpdate(Deck *deck)
 {
-    if (!playing)
+    if (!deck->playing)
         return;
 
     bool anyQueued = false;
     for (int i = 0; i < NUM_BUFFERS; i++)
     {
-        ndspWaveBuf *buf = &waveBufs[i];
+        ndspWaveBuf *buf = &deck->waveBufs[i];
 
         if (buf->status == NDSP_WBUF_DONE)
         {
             // Overwrite old samples with new samples
-            u32 frames = drwav_read_pcm_frames_s16(&wav, FRAMES, buf->data_pcm16);
+            u32 frames = drwav_read_pcm_frames_s16(&deck->wav, FRAMES, buf->data_pcm16);
+
+            //debugFrames = frames;
+            // debugPeak = 0;
+
+            // for (u32 j = 0; j < frames * wav.channels; j++)
+            // {
+            //     int amplitude = abs(buf->data_pcm16[j]);
+
+            //     if (amplitude > debugPeak)
+            //     {
+            //         debugPeak = amplitude;
+            //     }
+            // }
+
             if (frames == 0)
                 continue; // end of song, let the other buffers finish
 
@@ -118,48 +160,62 @@ void audioUpdate(void)
             // {
             //     buf->data_pcm16[i] *= 0.5f;
             // }
-            applyGain(buf->data_pcm16, frames * 2, currentVolume);
+            applyGain(buf->data_pcm16, frames * 2, deck->currentVolume);
             //volumeChange(buf->data_pcm16, frames, currentVolume);
 
             // Make new samples visible to DSP, then queue for playback again
             DSP_FlushDataCache(buf->data_pcm16, frames * BYTESPERSAMPLE);
-            ndspChnWaveBufAdd(0, buf);
+            ndspChnWaveBufAdd(deck->channel, buf);
+            //debugBuffers++;
         }
         anyQueued = true;
     }
 
     // End of song
     if (!anyQueued)
-        audioStop();
+        audioStop(deck);
 }
 
-void audioSetVolume(float volume)
+void audioSetVolume(Deck *deck, float volume)
 {
-    currentVolume = fmaxf(0.0f, fminf(1.0f, volume));
+    deck->currentVolume = fmaxf(0.0f, fminf(1.0f, volume));
 }
 
-void audioPauseResume(void)
+void audioPauseResume(Deck *deck)
 {
-    if(playing)
+    if(deck->playing)
     {
-        ndspChnSetPaused(0, !ndspChnIsPaused(0));
+        ndspChnSetPaused(deck->channel, !ndspChnIsPaused(deck->channel));
     }
 }
 
-int volumeChange(int16_t *samples, int frames,int volume) {
-    if(playing)
-    {
-        applyGain(samples, frames * 2, volume);
-    }
-    return 0;
-}
+// int volumeChange(int16_t *samples, int frames,int volume) {
+//     if(playing)
+//     {
+//         applyGain(samples, frames * 2, volume);
+//     }
+//     return 0;
+// }
 
-void audioExit(void)
+void audioExit(Deck* decks)
 {
-    audioStop();
+    for (int i = 0; i < 2; i++)
+    {
+        audioStop(&decks[i]);
+    }
+
     if (ndspReady)
+    {
         ndspExit();
-    ndspReady = false;
-    linearFree(audioBuffer);
-    audioBuffer = NULL;
+        ndspReady = false;
+    }
+
+    for (int i = 0; i < 2; i++)
+    {
+        if (decks[i].audioBuffer != NULL)
+        {
+            linearFree(decks[i].audioBuffer);
+            decks[i].audioBuffer = NULL;
+        }
+    }
 }
