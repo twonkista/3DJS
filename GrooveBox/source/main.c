@@ -377,12 +377,14 @@ int main(int argc, char* argv[])
 			}
 		}
 
+		int audioError = -1;
 
 		if (kDown & KEY_START) {
 			if (!playing)
     		{
-        		if (audioPlayTest() == 0)
-            	playing = true;
+				audioError = audioPlayTest();
+        		if (audioError == 0)
+            		playing = true;
     		}
 			else {
 				audioPauseResume();
@@ -431,6 +433,14 @@ int main(int argc, char* argv[])
 		// Draw beat grid
 		drawDeckInfo(dynamicBuffer, &decks[0], 1, 0, activeDeck == 0);
 		drawDeckInfo(dynamicBuffer, &decks[1], 2, 120, activeDeck == 1);
+
+		char errorText[32];
+
+		snprintf(errorText, sizeof(errorText),
+         "Audio status: %d", audioError);
+
+		drawFitText(dynamicBuffer, errorText,
+            0, 10, 60, 0.5f, 300, white);
 		C2D_DrawRectSolid(0, 119, 0, SCREEN_WIDTH, 2, black); //line between the decks
 		
 
@@ -546,6 +556,7 @@ int main(int argc, char* argv[])
 
 		snprintf(volume1Text, sizeof(volume1Text), "%.0f%%",
          volume[0].value * 100.0f);
+		audioSetVolume(volume[0].value);
 
 		snprintf(volume2Text, sizeof(volume2Text), "%.0f%%",
          volume[1].value * 100.0f);

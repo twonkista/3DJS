@@ -8,6 +8,7 @@
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
 #include "audio.h"
+#include "../dsp/dsp.h"
 
 #define SAMPLERATE 44100 //regualar sample rate
 #define SAMPLESPERBUF (SAMPLERATE / 30) //idk
@@ -44,6 +45,7 @@ static bool ndspReady = false;
 static bool playing = false; // true while the wav file is open
 static s16 *audioBuffer = NULL;
 static ndspWaveBuf waveBufs[NUM_BUFFERS];
+static float currentVolume = 1.0f;
 
 // Stops playback and closes the song
 static void audioStop(void)
@@ -72,11 +74,12 @@ int audioPlayTest(void)
     if (!audioBuffer)
         return 3;
 
-    if (!drwav_init_file(&wav, "exampleMusic/Slim Hustla - Codeine Cups (feat. DJ ÆDIDIAS).wav", NULL))
+    if (!drwav_init_file(&wav, "exampleMusic/Mall_Grab_&_Milky_-_Just_The_Way_You_Are.wav", NULL))
         return 2;
     playing = true;
 
     ndspChnReset(0);
+    ndspChnSetInterp(0, NDSP_INTERP_POLYPHASE);
     ndspChnSetRate(0, wav.sampleRate);
     ndspChnSetFormat(0, NDSP_FORMAT_STEREO_PCM16);
 
@@ -111,6 +114,13 @@ void audioUpdate(void)
 
             buf->nsamples = frames;
 
+            // for (u32 i = 0; i < frames * 2; i++)
+            // {
+            //     buf->data_pcm16[i] *= 0.5f;
+            // }
+            applyGain(buf->data_pcm16, frames * 2, currentVolume);
+            //volumeChange(buf->data_pcm16, frames, currentVolume);
+
             // Make new samples visible to DSP, then queue for playback again
             DSP_FlushDataCache(buf->data_pcm16, frames * BYTESPERSAMPLE);
             ndspChnWaveBufAdd(0, buf);
@@ -123,12 +133,25 @@ void audioUpdate(void)
         audioStop();
 }
 
+void audioSetVolume(float volume)
+{
+    currentVolume = fmaxf(0.0f, fminf(1.0f, volume));
+}
+
 void audioPauseResume(void)
 {
     if(playing)
     {
         ndspChnSetPaused(0, !ndspChnIsPaused(0));
     }
+}
+
+int volumeChange(int16_t *samples, int frames,int volume) {
+    if(playing)
+    {
+        applyGain(samples, frames * 2, volume);
+    }
+    return 0;
 }
 
 void audioExit(void)
