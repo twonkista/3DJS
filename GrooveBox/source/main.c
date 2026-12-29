@@ -117,6 +117,63 @@ static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y,
 	drawFitText(buf, str, C2D_AlignRight, 390, y + 99, 0.45f, 100, white);
 }
 
+typedef struct
+{
+	float x, y;   // center
+	float radius; // everything else on the wheel scales with this
+	float currAngle;
+	bool isTouched;
+
+} JogWheel;
+
+// Draws a whole jog wheel, with an orange ring around it when its deck is selected
+static void drawJogWheel(const JogWheel* wheel, bool active)
+{
+	u32 black  = C2D_Color32(0x00, 0x00, 0x00, 0xFF);
+	u32 orange = C2D_Color32(0xFF, 0xB3, 0x47, 0xFF);
+
+	if (active)
+		C2D_DrawCircleSolid(wheel->x, wheel->y, 0, wheel->radius * 1.06f, orange);
+
+	// shaded rim: circles shrinking from 100% to 80% size, getting darker
+	for (int i = 50; i >= 40; i--)
+	{
+		float t = (i - 1) / 49.0f;
+		u8 shade = (u8)(192.0f * t * t);
+		u32 color = C2D_Color32(shade, shade, shade, 0xFF);
+
+		C2D_DrawCircleSolid(wheel->x, wheel->y, 0, wheel->radius * i / 50.0f, color);
+	}
+
+	// center hole
+	C2D_DrawCircleSolid(wheel->x, wheel->y, 1, wheel->radius * 0.1f, black);
+}
+
+typedef struct
+{
+	float x,y; //starting coords
+	float width;
+	float height;
+} cueButton;
+
+static void drawCue(const cueButton *cue, bool active) {
+	u32 pressedOrange = C2D_Color32(0x80, 0x30, 0x00, 0xFF);
+	//unpressed params below
+	u32 lightOrange = C2D_Color32(0xFF, 0xB3, 0x47, 0xFF);
+	u32 darkOrange  = C2D_Color32(0xCC, 0x55, 0x00, 0xFF);
+
+	if(active) {
+		C2D_DrawRectangle(cue->x, cue->y, 0, cue->width, cue->height,
+                       pressedOrange, pressedOrange,
+                       pressedOrange, pressedOrange);
+	}
+	else {
+		C2D_DrawRectangle(cue->x, cue->y, 0, cue->width, cue->height,
+                       lightOrange, lightOrange,
+                       darkOrange, darkOrange);
+	}
+}
+
 int main(int argc, char* argv[])
 {
 	// gfxInitDefault();
@@ -161,9 +218,6 @@ int main(int argc, char* argv[])
 	u32 bgBottom = C2D_Color32(0x05, 0x05, 0x05, 0xFF);
 
 	//cue colors
-	u32 lightOrange = C2D_Color32(0xFF, 0xB3, 0x47, 0xFF);
-	//u32 orange      = C2D_Color32(0xFF, 0x80, 0x00, 0xFF);
-	u32 darkOrange  = C2D_Color32(0xCC, 0x55, 0x00, 0xFF);
 
 	//text buffer
 	C2D_TextBuf textBuffer = C2D_TextBufNew(256);
@@ -216,14 +270,28 @@ int main(int argc, char* argv[])
 	Deck decks[2] = { { 0, 0.0f }, { 1, 0.0f } };
 	int activeDeck = 0; // 0 = deck 1, 1 = deck 2
 
+	//jog wheels: one per deck { x, y, radius }
+	JogWheel jogWheels[2] = { { 80, 60, 50 }, { 240, 60, 50 } };
+
+	cueButton cues[2] = {{60,210,40,20},{220, 210, 40,20}};
+	int activeCue = 0;
+	bool cueActive[2] = {false, false};
+
 	bool playing = false; //playing if you want to 
+	bool cuePressed = false;
+	bool insideCue = false;
 
 	// Main loop
 	while (aptMainLoop()) 
 	{
 		hidScanInput();
 		// Respond to user input
+
 		u32 kDown = hidKeysDown();
+		touchPosition touch; //touch control stuff
+		hidTouchRead(&touch);
+
+
 		if (kDown & KEY_START) {
 			if (!playing)
     		{
@@ -237,8 +305,6 @@ int main(int argc, char* argv[])
 			// break in order to return to hbmenu
 
 		// SELECT: play the test track
-		if (kDown & KEY_SELECT)
-			continue;
 
 		audioUpdate();
 
@@ -295,23 +361,8 @@ int main(int argc, char* argv[])
 		// Draw crossfader (done)
 		// Draw cue buttons (done)
 
-		//orange ring around the selected deck's jog wheel
-		C2D_DrawCircleSolid(activeDeck == 0 ? 80 : 240, 60, 0, 53, lightOrange);
-
-		//jogwheel 1 and 2
-		for (int r = 50; r >= 40; r--)
-		{
-    		float t = (r - 1) / 49.0f;
-			u8 shade = (u8)(192.0f * t * t);
-
-			u32 color = C2D_Color32(shade, shade, shade, 0xFF);
-
-    		C2D_DrawCircleSolid(80, 60, 0, r, color);
-    		C2D_DrawCircleSolid(240, 60, 0, r, color);
-		}
-
-		C2D_DrawCircleSolid(80, 60, 1, 5, black);
-    	C2D_DrawCircleSolid(240, 60, 1, 5, black);
+		for (int i = 0; i < 2; i++)
+			drawJogWheel(&jogWheels[i], activeDeck == i);
 
 		//slider text
 		C2D_DrawText(&vol1Text, C2D_WithColor,
@@ -341,14 +392,74 @@ int main(int argc, char* argv[])
 		C2D_DrawText(&vol2Percent, C2D_WithColor,
              170, 137, 0.5f, 0.5f, 0.5f, white);
 
-		//cue buttons
-		C2D_DrawRectangle(60, 210, 0, 40, 20,
-                  lightOrange, lightOrange,
-                  darkOrange, darkOrange);
+		//cue buttons: here are all my tries before the ai got to me
 
-		C2D_DrawRectangle(220, 210, 0, 40, 20,
-                  lightOrange, lightOrange,
-                  darkOrange, darkOrange);
+		// bool insideCue1 = (
+		// 	touch.px >= cues[0].x &&
+    	// 	touch.px < cues[0].x + cues[0].width &&
+    	// 	touch.py >= cues[0].y &&
+    	// 	touch.py < cues[0].y + cues[0].height
+		// );
+		
+		// bool insideCue2 = (
+		// 	touch.px >= cues[1].x &&
+    	// 	touch.px < cues[1].x + cues[1].width &&
+    	// 	touch.py >= cues[1].y &&
+    	// 	touch.py < cues[1].y + cues[1].height
+		// );
+
+
+    	// if ((kDown & KEY_TOUCH) && insideCue1)
+    	// {
+        // 	audioPauseResume();
+    	// }
+
+		// if ((kDown & KEY_TOUCH) && insideCue1)
+		// {
+    	// 	activeCue = i;
+		// }
+
+    	// bool cue1Pressed = (hidKeysHeld() & KEY_TOUCH) && insideCue1;
+		// bool cue2Pressed = (hidKeysHeld() & KEY_TOUCH) && insideCue2;
+		// if (cuePressed)
+		// {
+    	// 	C2D_DrawRectangle(60, 210, 0, 40, 20,
+        //               pressedOrange, pressedOrange,
+        //               pressedOrange, pressedOrange);
+		// }
+		// else
+		// {
+    	// 	C2D_DrawRectangle(60, 210, 0, 40, 20,
+        //               lightOrange, lightOrange,
+        //               darkOrange, darkOrange);
+		// }
+
+		// C2D_DrawRectangle(220, 210, 0, 40, 20,
+        //           lightOrange, lightOrange,
+        //           darkOrange, darkOrange);
+
+		// drawCue(&cues[0], cue1Pressed, insideCue1);
+		// drawCue(&cues[1], cue2Pressed, insideCue2);
+
+		u32 kHeld = hidKeysHeld();
+
+		for (int i = 0; i < 2; i++)
+		{
+    		bool insideCue = (
+        		touch.px >= cues[i].x &&
+        		touch.px < cues[i].x + cues[i].width &&
+        		touch.py >= cues[i].y &&
+        		touch.py < cues[i].y + cues[i].height
+    		);
+
+    		if ((kDown & KEY_TOUCH) && insideCue)
+    		{
+        	cueActive[i] = !cueActive[i];
+    		}
+
+    		drawCue(&cues[i], cueActive[i]);
+
+		}
 
 		C2D_DrawText(&cueText, C2D_WithColor,
              65, 210, 0.5f,
@@ -381,7 +492,6 @@ int main(int argc, char* argv[])
 		float faderX = 110 + crossfader * 100;
 		C2D_DrawRectangle(faderX - 6, 207.5f, 0, 12, 25, knob_color, knob_color, knob_color, knob_color);
 		C2D_DrawLine(faderX, 210, black, faderX, 230, black, 2, 0);
-
 		C3D_FrameEnd(0);
 	}
 
