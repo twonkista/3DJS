@@ -57,6 +57,7 @@ typedef struct
 {
 	int track;      // index into tracks[]
 	float position; // playback position in seconds
+	float currentBPM; //current beats per minute
 } Deck;
 
 // Draws text, shrinking it if it's wider than maxWidth.
@@ -90,7 +91,7 @@ static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y,
 
 	// track name and BPM
 	drawFitText(buf, track->name, 0, 10, y + 20, 0.65f, 260, white);
-	snprintf(str, sizeof(str), "%.1f BPM", track->bpm);
+	snprintf(str, sizeof(str), "%.1f BPM", deck->currentBPM);
 	drawFitText(buf, str, C2D_AlignRight, 365, y + 22, 0.5f, 85, white);
 
 	// next track arrow
@@ -122,8 +123,10 @@ typedef struct
 	float x, y;   // center
 	float radius; // everything else on the wheel scales with this
 	float currAngle;
+	float angle;
+	float previousAngle;
+	float angularVelocity;
 	bool isTouched;
-
 } JogWheel;
 
 // Draws a whole jog wheel, with an orange ring around it when its deck is selected
@@ -174,6 +177,21 @@ static void drawCue(const cueButton *cue, bool active) {
 	}
 }
 
+typedef struct
+{
+    float minX;
+    float maxX;
+    float y;
+    float value;
+} Slider; //volume sliders
+
+typedef struct
+{
+	float x,y,z;
+	float width;
+	float height;
+} JogRect; //general area of the jog wheel;
+
 int main(int argc, char* argv[])
 {
 	// gfxInitDefault();
@@ -197,6 +215,9 @@ int main(int argc, char* argv[])
 	// gfxExit();
 	// return 0;
 	// Init libs
+
+	u64 previousTime = osGetTime();
+
 	gfxInitDefault();
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
 	C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
@@ -241,7 +262,6 @@ int main(int argc, char* argv[])
 
 	//editable text
 	C2D_TextBuf dynamicBuffer = C2D_TextBufNew(512);
-	C2D_Text text;
 
 	float volume1 = 00.0f;
 	char volume1Text[16];
@@ -253,6 +273,14 @@ int main(int argc, char* argv[])
 
 	snprintf(volume2Text, sizeof(volume2Text), "%.0f%%", volume2);
 
+	//BPM text
+	
+
+	Slider volume[2] = {
+    	{10, 150, 130, 0.0f},
+    	{170, 310, 130, 0.0f}
+	};
+
 	//EQ stuff
 	float EQ1HighNum = 0.0f;
 	float EQ1MidNum = 0.0f;
@@ -263,8 +291,8 @@ int main(int argc, char* argv[])
 	float EQ2LowNum = 0.0f;
 
 	//crossfader position: 0 = all deck 1, 0.5 = center, 1 = all deck 2
-	float crossfader = 0.5f;
 	u32 faderLine = C2D_Color32(0x70, 0x70, 0x70, 0xFF);
+	Slider crossfader = {110, 210, 220, 0.5f};
 
 	//decks: deck 1 starts on the first track, deck 2 on the second
 	Deck decks[2] = { { 0, 0.0f }, { 1, 0.0f } };
@@ -272,24 +300,82 @@ int main(int argc, char* argv[])
 
 	//jog wheels: one per deck { x, y, radius }
 	JogWheel jogWheels[2] = { { 80, 60, 50 }, { 240, 60, 50 } };
+	JogRect rectWheel[2] = {
+    	{30, 10, 0, 100, 100},
+    	{190, 10, 0, 100, 100}
+	};
 
 	cueButton cues[2] = {{60,210,40,20},{220, 210, 40,20}};
-	int activeCue = 0;
 	bool cueActive[2] = {false, false};
 
 	bool playing = false; //playing if you want to 
-	bool cuePressed = false;
-	bool insideCue = false;
+
+	decks[0].currentBPM = tracks[0].bpm;
+	decks[1].currentBPM = tracks[1].bpm;
 
 	// Main loop
 	while (aptMainLoop()) 
 	{
 		hidScanInput();
 		// Respond to user input
+		circlePosition circle;
+		hidCircleRead(&circle);
+		u32 kHeld = hidKeysHeld();
 
 		u32 kDown = hidKeysDown();
 		touchPosition touch; //touch control stuff
 		hidTouchRead(&touch);
+
+		float sensitivity1 = 0.005f;
+
+		if (kDown & KEY_L)
+		{
+    		activeDeck = 0;
+		}
+
+		if (kDown & KEY_R)
+		{
+    		activeDeck = 1;
+		}
+
+		if (abs(circle.dy) > 15)
+		{
+    		float change = circle.dy * sensitivity1;
+
+			if(activeDeck == 0) {
+    			if (kHeld & KEY_X)
+    			{
+        			EQ1HighNum = fmaxf(-12.0f, fminf(12.0f, EQ1HighNum + change));
+    			}
+
+    			if (kHeld & KEY_Y)
+    			{
+        			EQ1MidNum = fmaxf(-12.0f, fminf(12.0f, EQ1MidNum + change));
+    			}
+
+    			if (kHeld & KEY_A)
+    			{	
+        			EQ1LowNum = fmaxf(-12.0f, fminf(12.0f, EQ1LowNum + change));
+    			}
+			}
+			if (activeDeck == 1)
+			{
+    			if (kHeld & KEY_X)
+    			{
+        			EQ2HighNum = fmaxf(-12.0f, fminf(12.0f, EQ2HighNum + change));
+    			}
+
+    			if (kHeld & KEY_Y)
+    			{
+        			EQ2MidNum = fmaxf(-12.0f, fminf(12.0f, EQ2MidNum + change));
+    			}
+
+    			if (kHeld & KEY_A)
+    			{
+        			EQ2LowNum = fmaxf(-12.0f, fminf(12.0f, EQ2LowNum + change));
+    			}
+			}
+		}
 
 
 		if (kDown & KEY_START) {
@@ -307,12 +393,11 @@ int main(int argc, char* argv[])
 		// SELECT: play the test track
 
 		audioUpdate();
-
 		// Outer shoulders: L selects deck 1, R selects deck 2
-		if (kDown & KEY_L)
-			activeDeck = 0;
-		if (kDown & KEY_R)
-			activeDeck = 1;
+		// if (kDown & KEY_L)
+		// 	activeDeck = 0;
+		// if (kDown & KEY_R)
+		// 	activeDeck = 1;
 
 		// Inner shoulders: ZL = previous track, ZR = next track on the selected deck
 		int trackStep = 0;
@@ -361,9 +446,59 @@ int main(int argc, char* argv[])
 		// Draw crossfader (done)
 		// Draw cue buttons (done)
 
-		for (int i = 0; i < 2; i++)
-			drawJogWheel(&jogWheels[i], activeDeck == i);
+		u64 currentTime = osGetTime();
+		float deltaTime = (currentTime - previousTime) / 1000.0f;
+		previousTime = currentTime;
 
+		const float sensitivity = 0.01f;
+		const float pi = 3.14159265f;
+
+		for (int i = 0; i < 2; i++) {
+			JogWheel *wheel = &jogWheels[i];
+			bool insideJog = (
+        		touch.px >= rectWheel[i].x &&
+        		touch.px < rectWheel[i].x + rectWheel[i].width &&
+    			touch.py >= rectWheel[i].y &&
+    			touch.py < rectWheel[i].y + rectWheel[i].height
+			);
+			bool touching = (kHeld & KEY_TOUCH) && insideJog;
+			jogWheels[i].angularVelocity = 0.0f;
+			if (touching)
+			{
+        		float dx = touch.px - wheel->x;
+        		float dy = touch.py - wheel->y;
+        		wheel->currAngle = atan2f(dy, dx);
+
+        		if (wheel->isTouched && deltaTime > 0.0f)
+    			{
+    				float deltaAngle = wheel->currAngle -wheel->previousAngle;
+
+            			// Handle crossing the +/- pi boundary
+        			if (deltaAngle > pi)
+        			{
+            			deltaAngle -= 2.0f * pi;
+        			}
+        			if (deltaAngle < -pi)
+        			{
+            			deltaAngle += 2.0f * pi;
+        			}
+        			wheel->angularVelocity = deltaAngle / deltaTime;
+					const float sensitivity = 2.0f;
+					decks[i].currentBPM += sensitivity * deltaAngle;
+    			}
+    			wheel->previousAngle = wheel->currAngle;
+			}
+			wheel->isTouched = touching;
+			float baseBPM = tracks[decks[i].track].bpm;
+			decks[i].currentBPM = fmaxf(baseBPM * 0.5f,
+    		fminf(baseBPM * 1.5f, decks[i].currentBPM));
+		}
+
+
+		for (int i = 0; i < 2; i++)
+		{
+    		drawJogWheel(&jogWheels[i], jogWheels[i].isTouched);
+		}
 		//slider text
 		C2D_DrawText(&vol1Text, C2D_WithColor,
              10, 113, 0.4f,
@@ -380,11 +515,44 @@ int main(int argc, char* argv[])
 		C2D_DrawLine(170, 130, black, 310, 130, black, 5, 0); //second
 
 		//slider knobs
-		C2D_DrawRectangle(10, 125, 0, 10, 10, knob_color, knob_color, knob_color, knob_color);
-		C2D_DrawRectangle(170, 125, 0, 10, 10, knob_color, knob_color, knob_color, knob_color);
+		//C2D_DrawRectangle(10, 125, 0, 10, 10, knob_color, knob_color, knob_color, knob_color);
+		//C2D_DrawRectangle(170, 125, 0, 10, 10, knob_color, knob_color, knob_color, knob_color);
+
+		//C2D_TextParse(&vol1Percent, dynamicBuffer, volume1Text);
+		//C2D_TextParse(&vol2Percent, dynamicBuffer, volume2Text);
+
+		for (int i = 0; i < 2; i++) {
+			Slider *slider = &volume[i];
+
+    		bool insideSlider = (
+        		touch.px >= slider->minX &&
+        		touch.px <= slider->maxX &&
+        		touch.py >= slider->y - 10 &&
+        		touch.py <= slider->y + 10
+    		);
+
+    		if ((hidKeysHeld() & KEY_TOUCH) && insideSlider)
+    		{
+        		slider->value = (touch.px - slider->minX) /
+                        (slider->maxX - slider->minX);
+    		}
+
+    		float knobX = slider->minX +slider->value * (slider->maxX - slider->minX);
+
+    		C2D_DrawRectangle(knobX - 5, slider->y - 5, 0, 10, 10,
+                      knob_color, knob_color,
+                      knob_color, knob_color);
+		}
+
+		snprintf(volume1Text, sizeof(volume1Text), "%.0f%%",
+         volume[0].value * 100.0f);
+
+		snprintf(volume2Text, sizeof(volume2Text), "%.0f%%",
+         volume[1].value * 100.0f);
 
 		C2D_TextParse(&vol1Percent, dynamicBuffer, volume1Text);
 		C2D_TextParse(&vol2Percent, dynamicBuffer, volume2Text);
+
 
 		C2D_DrawText(&vol1Percent, C2D_WithColor,
              10, 137, 0.5f, 0.5f, 0.5f, white);
@@ -489,9 +657,41 @@ int main(int argc, char* argv[])
 			C2D_DrawLine(x, 213, faderLine, x, 227, faderLine, 1, 0);
 
 		//crossfader knob: 25px tall (1.25x the 20px cue button), with a center line
-		float faderX = 110 + crossfader * 100;
-		C2D_DrawRectangle(faderX - 6, 207.5f, 0, 12, 25, knob_color, knob_color, knob_color, knob_color);
+		float faderX = 110 + crossfader.value * 100;
+
+		bool insideFader = (
+        		touch.px >= crossfader.minX &&
+        		touch.px <= crossfader.maxX &&
+        		touch.py >= crossfader.y - 10 &&
+        		touch.py <= crossfader.y + 10
+    		);
+
+
+		if ((hidKeysHeld() & KEY_TOUCH) && insideFader)
+    	{
+        	crossfader.value = (touch.px - crossfader.minX) /
+            (crossfader.maxX - crossfader.minX);
+    	}
+
+		float knob2 = crossfader.minX +crossfader.value * (crossfader.maxX - crossfader.minX);
+
+    		C2D_DrawRectangle(knob2 - 5, crossfader.y - 5, 0, 10, 10,
+                      knob_color, knob_color,
+                      knob_color, knob_color);
+
+		C2D_DrawRectangle(knob2 - 6, 207.5f, 0, 12, 25, knob_color, knob_color, knob_color, knob_color);
 		C2D_DrawLine(faderX, 210, black, faderX, 230, black, 2, 0);
+
+		if (kDown & KEY_L)
+		{
+    		C2D_DrawCircleSolid(15, 15, 1, 5, white);
+		}
+
+		if (kDown & KEY_R)
+		{
+    		C2D_DrawCircleSolid(30, 15, 1, 5, black);
+		}
+
 		C3D_FrameEnd(0);
 	}
 
