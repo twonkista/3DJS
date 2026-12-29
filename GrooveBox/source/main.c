@@ -441,7 +441,7 @@ int main(int argc, char* argv[])
 		// drawCue(&cues[0], cue1Pressed, insideCue1);
 		// drawCue(&cues[1], cue2Pressed, insideCue2);
 
-		u32 kHeld = hidKeysHeld();
+		//u32 kHeld = hidKeysHeld();
 
 		for (int i = 0; i < 2; i++)
 		{
