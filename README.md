@@ -11,7 +11,6 @@ music player for now.
 
 heres the rest of the features I'll implement after new years most likely:
 
-- scroll wheel compatibility (it works but the audio dsp code is not finished)
 - cue functionality
 - BPM retrieval via python
 - WiFi streaming (this will happen last)
