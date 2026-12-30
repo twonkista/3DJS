@@ -17,3 +17,16 @@ heres the rest of the features I'll implement after new years most likely:
 
 Images:
 - will come later (i need to play gta 6)
+
+alright ill do you one better: 
+https://drive.google.com/drive/folders/1t9Ks9ScKVK5oYHPJCsDzbrSqf_-apWGO
+
+now you got links to videos!
+
+how to use it:
+
+- clone repository 
+- copy it into the 3ds sd card in the /3ds folder
+- move example music out of the folder you clones and store it in the rooot directory of the 3ds sd card
+- eject and reinsert the sd card back into the 3ds
+- open GrooveBox.3dsx from homebrew launcher
