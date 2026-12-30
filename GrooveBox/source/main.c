@@ -572,6 +572,8 @@ int main(int argc, char* argv[])
 		const float sensitivity = 0.01f;
 		const float pi = 3.14159265f;
 
+		static float speed[2] = {1.0f, 1.0f};
+
 		for (int i = 0; i < 2; i++) {
 			JogWheel *wheel = &jogWheels[i];
 			bool insideJog = (
@@ -602,15 +604,21 @@ int main(int argc, char* argv[])
             			deltaAngle += 2.0f * pi;
         			}
         			wheel->angularVelocity = deltaAngle / deltaTime;
-					const float sensitivity = 2.0f;
-					decks[i].currentBPM += sensitivity * deltaAngle;
+					speed[i] += sensitivity * deltaAngle;
+
+					speed[i] = fmaxf(0.5f, fminf(1.5f, speed[i]));
+
+					if (decks[i].playing)
+					{
+    					ndspChnSetRate(decks[i].channel, decks[i].wav.sampleRate * speed[i]);
+					}
     			}
     			wheel->previousAngle = wheel->currAngle;
 			}
 			wheel->isTouched = touching;
-			float baseBPM = tracks[decks[i].track].bpm;
-			decks[i].currentBPM = fmaxf(baseBPM * 0.5f,
-    		fminf(baseBPM * 1.5f, decks[i].currentBPM));
+			// float baseBPM = tracks[decks[i].track].bpm;
+			// decks[i].currentBPM = fmaxf(baseBPM * 0.5f,
+    		// fminf(baseBPM * 1.5f, decks[i].currentBPM));
 		}
 
 
