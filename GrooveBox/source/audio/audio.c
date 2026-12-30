@@ -160,8 +160,9 @@ void audioUpdate(Deck *deck)
             // {
             //     buf->data_pcm16[i] *= 0.5f;
             // }
-            applyGain(buf->data_pcm16, frames * 2, deck->currentVolume);
             //volumeChange(buf->data_pcm16, frames, currentVolume);
+            applyEq(buf->data_pcm16, frames, deck);
+            applyGain(buf->data_pcm16, frames * 2, deck->currentVolume);
 
             // Make new samples visible to DSP, then queue for playback again
             DSP_FlushDataCache(buf->data_pcm16, frames * BYTESPERSAMPLE);

@@ -24,4 +24,15 @@ typedef struct
 
     int channel;
 
+    float prevLeft;
+    float prevRight;
+
+    float prevInputLeft;
+    float prevInputRight;
+    float prevOutputLeft;
+    float prevOutputRight;
+
+    float lowState[2];
+    float upperState[2];
+
 } Deck;

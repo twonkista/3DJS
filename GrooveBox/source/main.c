@@ -7,6 +7,7 @@
 #include <citro2d.h>
 #include "audio/audio.h"
 #include "audio/dr_wav.h"
+#include "dsp/dsp.h"
 #include <dirent.h>
 #include "deck.h"
 
@@ -378,16 +379,19 @@ int main(int argc, char* argv[])
     			if (kHeld & KEY_X)
     			{
         			EQ1HighNum = fmaxf(-12.0f, fminf(12.0f, EQ1HighNum + change));
+					decks[0].highGain = EQ1HighNum;
     			}
 
     			if (kHeld & KEY_Y)
     			{
         			EQ1MidNum = fmaxf(-12.0f, fminf(12.0f, EQ1MidNum + change));
+					decks[0].midGain = EQ1MidNum;
     			}
 
     			if (kHeld & KEY_A)
     			{	
         			EQ1LowNum = fmaxf(-12.0f, fminf(12.0f, EQ1LowNum + change));
+					decks[0].lowGain = EQ1LowNum;
     			}
 			}
 			if (activeDeck == 1)
@@ -395,16 +399,19 @@ int main(int argc, char* argv[])
     			if (kHeld & KEY_X)
     			{
         			EQ2HighNum = fmaxf(-12.0f, fminf(12.0f, EQ2HighNum + change));
+					decks[1].highGain = EQ1HighNum;
     			}
 
     			if (kHeld & KEY_Y)
     			{
         			EQ2MidNum = fmaxf(-12.0f, fminf(12.0f, EQ2MidNum + change));
+					decks[1].midGain = EQ2MidNum;
     			}
 
     			if (kHeld & KEY_A)
     			{
         			EQ2LowNum = fmaxf(-12.0f, fminf(12.0f, EQ2LowNum + change));
+					decks[1].lowGain = EQ2LowNum;
     			}
 			}
 		}
@@ -734,7 +741,8 @@ int main(int argc, char* argv[])
 			C2D_DrawLine(x, 213, faderLine, x, 227, faderLine, 1, 0);
 
 		//crossfader knob: 25px tall (1.25x the 20px cue button), with a center line
-		float faderX = 110 + crossfader.value * 100;
+		
+		//float faderX = 110 + crossfader.value * 100;
 
 		bool insideFader = (
         		touch.px >= crossfader.minX &&
@@ -742,7 +750,6 @@ int main(int argc, char* argv[])
         		touch.py >= crossfader.y - 10 &&
         		touch.py <= crossfader.y + 10
     		);
-
 
 		if ((hidKeysHeld() & KEY_TOUCH) && insideFader)
     	{
@@ -752,12 +759,20 @@ int main(int argc, char* argv[])
 
 		float knob2 = crossfader.minX +crossfader.value * (crossfader.maxX - crossfader.minX);
 
-    		C2D_DrawRectangle(knob2 - 5, crossfader.y - 5, 0, 10, 10,
+		char fadeText[32];
+		snprintf(fadeText, sizeof(fadeText), "Fade: %.2f", crossfader.value);
+		drawFitText(dynamicBuffer, fadeText, 0, 130, 195, 0.5f, 80, white);
+
+		applyCrossfader(decks, volume[0].value,
+                volume[1].value, crossfader.value);
+
+    	C2D_DrawRectangle(knob2 - 5, crossfader.y - 5, 0, 10, 10,
                       knob_color, knob_color,
                       knob_color, knob_color);
 
+
 		C2D_DrawRectangle(knob2 - 6, 207.5f, 0, 12, 25, knob_color, knob_color, knob_color, knob_color);
-		C2D_DrawLine(faderX, 210, black, faderX, 230, black, 2, 0);
+		C2D_DrawLine(knob2, 210, black, knob2, 230, black, 2, 0);
 
 		if (kDown & KEY_L)
 		{
