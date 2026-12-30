@@ -145,8 +145,37 @@ static void drawDeckInfo(C2D_TextBuf buf, const Deck* deck, int number, float y,
 	int elapsed = (int)deck->position;
 	snprintf(str, sizeof(str), "%d:%02d", elapsed / 60, elapsed % 60);
 	drawFitText(buf, str, 0, 10, y + 99, 0.45f, 100, white);
-	snprintf(str, sizeof(str), "%d:%02d", tracks[index].length / 60, tracks[index].length % 60);
-	drawFitText(buf, str, C2D_AlignRight, 390, y + 99, 0.45f, 100, white);
+	
+	float duration = 0.0f;
+
+	if (deck->playing && deck->wav.sampleRate > 0)
+	{
+    	duration = (float)deck->wav.totalPCMFrameCount /
+               deck->wav.sampleRate;
+	}
+
+	// Duration text
+	int seconds = (int)duration;
+
+	snprintf(str, sizeof(str), "%d:%02d",
+         seconds / 60, seconds % 60);
+
+	drawFitText(buf, str, C2D_AlignRight,
+            390, y + 99, 0.45f, 100, white);
+
+	// Playback cursor
+	float gap = 0.0f;
+
+	if (duration > 0.0f)
+	{
+    	gap = 380.0f / duration;
+	}
+
+	float playX2 = 10.0f + gap * deck->position;
+
+	C2D_DrawRectSolid(10, y + 88, 0, 380, 6, barBg);
+	C2D_DrawRectSolid(10, y + 88, 0, playX2 - 10, 6, orange);
+	C2D_DrawRectSolid(playX2 - 2, y + 84, 0, 4, 14, white);
 }
 
 typedef struct
@@ -464,6 +493,12 @@ int main(int argc, char* argv[])
         		{
             		audioError = audioPlayTest(&decks[i],
                                        tracks[decks[i].track].name);
+
+					if (audioError == 0)
+					{
+    					tracks[decks[i].track].length =
+        				(int)(decks[i].wav.totalPCMFrameCount / decks[i].wav.sampleRate);
+					}
         		}
         		else
         		{

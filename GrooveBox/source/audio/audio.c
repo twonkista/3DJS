@@ -102,9 +102,12 @@ int audioPlayTest(Deck *deck, const char *songName)
 
     deck->playing = true;
 
-    debugFrames = -1;
-    debugPeak = deck->wav.channels;
-    debugBuffers = deck->wav.sampleRate;
+    debugFrames = (int)deck->wav.totalPCMFrameCount;
+    debugPeak = deck->wav.sampleRate;
+
+    debugBuffers = debugPeak > 0
+        ? debugFrames / debugPeak
+        : -1;
 
     ndspChnReset(deck->channel);
     ndspChnSetInterp(deck->channel, NDSP_INTERP_POLYPHASE);
@@ -135,6 +138,8 @@ void audioUpdate(Deck *deck)
 
         if (buf->status == NDSP_WBUF_DONE)
         {
+            deck->position += (float)buf->nsamples / deck->wav.sampleRate;
+            buf->nsamples = 0;
             // Overwrite old samples with new samples
             u32 frames = drwav_read_pcm_frames_s16(&deck->wav, FRAMES, buf->data_pcm16);
 
