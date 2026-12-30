@@ -526,7 +526,7 @@ int main(int argc, char* argv[])
 		drawDeckInfo(dynamicBuffer, &decks[0], 1, 0, activeDeck == 0, tracks);
 		drawDeckInfo(dynamicBuffer, &decks[1], 2, 120, activeDeck == 1, tracks);
 
-		char errorText[64];
+		//char errorText[64];
 
 		// snprintf(errorText, sizeof(errorText),
         //  "Tracks: %d Audio: %d", trackCount, audioError);
@@ -534,12 +534,12 @@ int main(int argc, char* argv[])
 		// drawFitText(dynamicBuffer, errorText,
         //     0, 10, 60, 0.5f, 300, white);
 
-		snprintf(errorText, sizeof(errorText),
-         "F:%d P:%d B:%d",
-         debugFrames, debugPeak, debugBuffers);
+		// snprintf(errorText, sizeof(errorText),
+        //  "F:%d P:%d B:%d",
+        //  debugFrames, debugPeak, debugBuffers);
 
-		drawFitText(dynamicBuffer, errorText,
-            0, 10, 60, 0.5f, 300, white);
+		// drawFitText(dynamicBuffer, errorText,
+        //     0, 10, 60, 0.5f, 300, white);
 		// char errorText[32];
 
 		// // snprintf(errorText, sizeof(errorText),
